@@ -1,0 +1,94 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WattLedger · Where does your energy go?</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1220px;padding:0 4vw 32px;background:#f4f6fa;color:#19253a;font:15px/1.5 system-ui,sans-serif;--ink:#095a51}header,.line,form,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{padding:21px 0;border-bottom:1px solid #ced5de}header b{font-size:21px;letter-spacing:-.7px}b i{border-radius:8px;background:var(--ink);color:white;padding:5px 10px;margin-right:8px;font-style:normal}a{color:var(--ink)}h1{font-size:clamp(28px,4vw,44px);line-height:1.15;letter-spacing:-1.6px;margin:26px 0 8px}p,small,footer{color:#516177}p{margin:0 0 18px}h2{font-size:18px;margin:0 0 12px}
+main{display:grid;grid-template-columns: minmax(310px,2fr) minmax(0,3fr);gap:18px;align-items:start}article{background:white;border:1px solid #dfe5ec;border-radius:16px;padding:20px;min-width:0;margin-bottom:16px}form{align-items:flex-end}label{flex:1 1 124px;font-weight:600;font-size:13px;min-width:0;display:block}.full{flex-basis:100%}input,select,button,textarea,.file{display:block;width:100%;margin-top:5px;border:1px solid #c8d1de;padding:10px 12px;border-radius:8px;background:white;color:inherit;font:inherit;font-size:15px;font-weight:400;min-width:0}
+button,.file{cursor:pointer;width:auto;font-size:14px;font-weight:600}.file{flex:none}button:hover,.file:hover{border-color:var(--ink)}button:disabled{opacity:.5;cursor:default}.primary,.dark{background:var(--ink);color:white}.dark small,.dark p{color:#e2eeff}.dark strong{display:block;font-size:clamp(24px,3vw,34px);letter-spacing:-.8px;font-variant-numeric:tabular-nums}.dark .line{margin:12px 0}
+textarea{height:190px;font:15px/1.5 monospace;resize:vertical}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}td,th{padding:8px 5px;text-align:right;white-space:nowrap;border-bottom:1px solid #e6ebf0}td:first-child,th:first-child{text-align:left}th{font-size:12px;color:#516177}summary{cursor:pointer;font-weight:650}details p{margin:10px 0}footer{font-size:13px}.error{color:#ab3024;margin-top:8px}canvas{width:100%;height:280px;display:block}button.mini{padding:4px 8px;display:inline;margin:2px}progress{width:100%;accent-color:var(--ink)}[hidden]{display:none!important}
+@media(max-width:800px){main{grid-template-columns:100%}article{padding:15px}header{font-size:13px}.dark strong{font-size:24px}}
+</style>
+<header><b><i>W</i> WattLedger</b><a href="https://github.com/Oiko06/WattLedger">Source &amp; methods ↗</a></header>
+<h1>Where does your energy go?</h1><p>Model a household or lab, compare two tariffs and estimate the effect of changing one device.</p>
+<main><div><article><h2>Billing assumptions</h2><form id="rates"><label>Currency code<input id="unit" maxlength="3" pattern="[A-Za-z]{3}" required value="EUR"></label><label>Days<input id="days" type="number" min="1" max="366" value="30" required></label><label class="full">Flat tariff / kWh<input id="flat" type="number" step="any" min="0" max="100000" required value="0.22"></label><label>Peak / kWh<input type="number" id="peak" step="any" min="0" max="100000" required value=".31"></label><label>Off-peak / kWh<input type="number" id="low" step="any" min="0" max="100000" required value=".12"></label><label>Flat fixed fee<input id="feeA" type="number" min="0" max="1000000" step="any" required value="0"></label><label>Dual fixed fee<input id="feeB" type="number" min="0" max="1000000" step="any" required value="0"></label></form><small>Enter fees for the whole period. All starting values are illustrative.</small></article>
+<article><h2 id="editor">Add equipment</h2><form id="device"><label class="full">Device name<input id="name" required maxlength="50" placeholder="e.g. Desk fan"></label><label>Active W<input id="watts" type="number" min="0" max="1000000" step="any" required></label><label>Standby W<input id="idle" type="number" min="0" max="1000000" step="any" value="0" required></label><label>Active hours/day<input id="hours" type="number" min="0" max="24" step="any" required></label><label>Units<input id="qty" type="number" min="1" max="10000" value="1" required></label><label class="full">Off-peak share of total energy (%)<input id="portion" type="number" min="0" max="100" step="any" required value="30"></label><button class="primary" id="save">Add device</button><button type="button" id="cancel" hidden>Cancel</button></form></article></div>
+<div><article class="dark"><small>Energy over the billing period</small><strong id="total"></strong><div class="line" id="cost"></div><p id="verdict"></p><small id="threshold"></small></article>
+<article><div class="line"><h2>Load breakdown</h2><button id="empty">Clear devices</button></div><div id="loads"></div><div class="line"><button id="example">Load example</button><button class="primary" id="export">Export CSV</button></div></article>
+<article><h2>What if you replace a device?</h2><label>Equipment<select id="pick"></select></label><form><label>New active W<input type="number" id="replacement" min="0" max="1000000" step="any" value="40"></label><label>Upfront cost<input id="investment" type="number" min="0" max="1000000" step="any" value="80"></label></form><p id="saving"></p><small>Uses the flat energy rate. Hours, unit count and standby power stay fixed. Upfront cost covers all units. No financing, taxes or future price changes.</small></article>
+<details><summary>Assumptions and privacy</summary><p>Energy = units × days × (active W × active hours + standby W × remaining hours) / 1000. Use measured average watts for cycling loads. Estimates exclude charges you have not entered. Data stay in memory until reload. Export before closing.</p></details></div></main>
+<footer><span>Runs locally · No tracking or uploads</span><a href="https://github.com/Oiko06/WattLedger/issues">Report an issue</a></footer>
+<script id="math">
+function compare(devices,r){
+ const loads=devices.map(x=>{
+ const kwh=x.qty*r.days*(x.watts*x.hours+x.idle*(24-x.hours))/1000
+ const dual=kwh*(r.peak+(r.low-r.peak)*x.portion/100)
+ return {...x,kwh,dual,flat:kwh*r.flat}
+ })
+ const sum=k=>loads.reduce((s,x)=>s+x[k],0)
+ const energy=sum('kwh'),a=r.feeA+sum('flat'),b=r.feeB+sum('dual')
+ const cross=energy&&r.peak!==r.low?100*(r.peak*energy+r.feeB-a)/(energy*(r.peak-r.low)):null
+ return {loads,energy,a,b,cross}
+}
+function upgrade(x,r,w,c){
+ const daily=(x.watts-w)*x.hours*x.qty/1000
+ const savings=daily*r.flat
+ return {daily,savings,days:savings>0?c/savings:null}
+}
+</script>
+<script>
+const $=id=>document.getElementById(id),set=(id,x)=>$(id).textContent=x
+function csv(name,rows){
+ const text=rows.map(row=>row.map(v=>typeof v==='number'?v:'"'+String(v).replace(/^([\s]*[=@+\-])/,"'$1").replaceAll('"','""')+'"').join(',')).join('\r\n')
+ const link=document.createElement('a');link.download=name+'.csv';link.href=URL.createObjectURL(new Blob([text],{type:'text/csv;charset=utf-8'}));link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+}
+function row(id,values){
+ const r=$(id).insertRow();for(const x of values)r.insertCell().textContent=x
+ return r
+}
+const demo=[['Desktop',190,4,6,1,25],['Water heater',2200,0,1.1,1,60],['LED lighting',9,0,5,8,15],['Wi-Fi router',12,0,24,1,35]].map(([name,watts,idle,hours,qty,portion])=>({name,watts,idle,hours,qty,portion}))
+let devices=demo.slice(),editing=-1,r,report
+const fields=['watts','idle','hours','qty','portion'],values=keys=>Object.fromEntries(keys.map(k=>[k,+$(k).value]))
+const currency=v=>$('unit').value.toUpperCase()+' '+v.toFixed(2)
+function action(label,fn){const b=document.createElement('button');b.textContent=label;b.className='mini';b.onclick=fn;return b}
+function reset(){editing=-1;$('device').reset();set('editor','Add equipment');set('save','Add device');$('cancel').hidden=true}
+function edit(i){editing=i;for(const k of ['name',...fields])$(k).value=devices[i][k];$('cancel').hidden=false;set('editor','Edit equipment');set('save','Save changes');$('name').focus()}
+$('device').onsubmit=e=>{e.preventDefault();const x={name:$('name').value.trim(),...values(fields)};if(!x.name)return;if(editing<0)devices.push(x);else devices[editing]=x;reset();draw()}
+function scenario(){
+ const x=devices[$('pick').selectedIndex]
+ if(!x||!r||!['replacement','investment'].every(k=>$(k).value&&$(k).checkValidity()))return set('saving','Enter valid assumptions and choose equipment.')
+ const s=upgrade(x,r,+$('replacement').value,+$('investment').value)
+ set('saving',s.daily>0?s.daily.toFixed(3)+' kWh saved per day · '+currency(s.savings*365)+' per year · '+(s.days===null?'No cost recovery at this rate':'Simple payback: '+Math.ceil(s.days)+' days'):'No reduction in energy use.')
+}
+function draw(){
+ const valid=$('rates').checkValidity()
+ r=valid?values(['days','flat','peak','low','feeA','feeB']):null
+ report=compare(devices,r||{days:1,flat:0,peak:0,low:0,feeA:0,feeB:0})
+ const {energy,a,b,loads,cross}=report
+ set('total',valid?energy.toFixed(2)+' kWh':'Check tariff inputs')
+ set('cost',valid?'Flat: '+currency(a)+' · Dual: '+currency(b):'')
+ set('verdict',!valid?'':Math.abs(a-b)<.005?'Equal cost to the nearest cent':(a<b?'Flat':'Dual')+' saves '+currency(Math.abs(a-b))+' over this period.')
+ set('threshold',!valid?'':cross===null?'No usage-based threshold.':cross<0||cross>100?'No break-even point within 0–100% off-peak usage.':'Equal cost at '+cross.toFixed(2)+'% off-peak energy.')
+ set('loads','');const old=$('pick').selectedIndex;$('pick').replaceChildren()
+ loads.forEach((x,i)=>{
+ $('pick').add(new Option(x.name,i))
+ const d=document.createElement('div');d.className='line'
+ const title=document.createElement('b');title.textContent=x.name;title.style.overflowWrap='anywhere'
+ const info=document.createElement('small');info.textContent=valid?x.kwh.toFixed(2)+' kWh · '+(energy?100*x.kwh/energy:0).toFixed(1)+'%':''
+ const controls=document.createElement('span')
+ controls.append(action('Edit',()=>edit(i)),action('Remove',()=>{devices.splice(i,1);reset();draw()}))
+ d.append(title,info,controls)
+ const bar=document.createElement('progress');bar.value=energy?x.kwh/energy:0;bar.ariaLabel=x.name
+ $('loads').append(d,bar)
+ })
+ if(old>=0&&old<devices.length)$('pick').selectedIndex=old
+ $('export').disabled=!valid||!loads.length;scenario()
+}
+$('cancel').onclick=reset
+$('rates').onsubmit=e=>e.preventDefault()
+$('rates').oninput=draw
+$('pick').onchange=$('replacement').oninput=$('investment').oninput=scenario
+$('example').onclick=()=>{if(devices.length&&!confirm('Replace devices and tariffs with the example?'))return;devices=demo.slice();$('rates').reset();reset();draw()}
+$('empty').onclick=()=>{if(confirm('Clear the device list?')){devices=[];reset();draw()}}
+$('export').onclick=()=>csv('electricity',[['Device',...fields,'kWh','Flat','Dual','Currency'],...report.loads.map(x=>[x.name,...fields.map(k=>x[k]),x.kwh,x.flat,x.dual,$('unit').value]),['Fees','','','','','','',r.feeA,r.feeB,$('unit').value],['Total','','','','','',report.energy,report.a,report.b,$('unit').value]])
+draw()
+</script></html>

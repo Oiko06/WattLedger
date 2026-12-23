@@ -17,3 +17,9 @@ For a 100 W load running 10 hours per day for 30 days with zero standby, expect 
 Open index.html in a modern browser. No installation, account or data upload is required. Run `node test.cjs` with Node.js 20+ for numerical tests against the embedded functions.
 
 MIT license. Built with AI assistance.
+
+## Save and restore a scenario
+
+Finish adding or editing a device, then choose **Export JSON** to download `wattledger.json`. Use **Import JSON** to reopen it offline. Check the device count and currency before confirming. Cancelling or choosing an invalid file leaves your current inputs intact. CSV remains a report for spreadsheets.
+
+Version 1 stores the currency, billing period, tariffs, fees, device list and replacement assumptions. The selected device uses a zero-based index (−1 for an empty list). Blank replacement values use null. Totals are recalculated on import. Files must be UTF-8 JSON, at most 1,000,000 bytes and 1,000 devices. Unknown fields, unsupported versions and out-of-range values are rejected.

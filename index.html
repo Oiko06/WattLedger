@@ -15,9 +15,50 @@ textarea{height:190px;font:15px/1.5 monospace;resize:vertical}.scroll{overflow:a
 <div><article class="dark"><small>Energy over the billing period</small><strong id="total"></strong><div class="line" id="cost"></div><p id="verdict"></p><small id="threshold"></small></article>
 <article><div class="line"><h2>Load breakdown</h2><button id="empty">Clear devices</button></div><div id="loads"></div><div class="line"><button id="example">Load example</button><button class="primary" id="export">Export CSV</button></div></article>
 <article><h2>What if you replace a device?</h2><label>Equipment<select id="pick"></select></label><form><label>New active W<input type="number" id="replacement" min="0" max="1000000" step="any" value="40"></label><label>Upfront cost<input id="investment" type="number" min="0" max="1000000" step="any" value="80"></label></form><p id="saving"></p><small>Uses the flat energy rate. Hours, unit count and standby power stay fixed. Upfront cost covers all units. No financing, taxes or future price changes.</small></article>
+<article><h2>Scenario files</h2>
+<p>Save tariffs, added devices and replacement settings. Finish device edits before exporting.</p>
+<div class="line"><button id="backup">Export JSON</button>
+<button id="restore">Import JSON</button><input id="source" type="file" accept=".json,application/json" hidden></div>
+<small id="status" role="status"></small></article>
 <details><summary>Assumptions and privacy</summary><p>Energy = units × days × (active W × active hours + standby W × remaining hours) / 1000. Use measured average watts for cycling loads. Estimates exclude charges you have not entered. Data stay in memory until reload. Export before closing.</p></details></div></main>
 <footer><span>Runs locally · No tracking or uploads</span><a href="https://github.com/Oiko06/WattLedger/issues">Report an issue</a></footer>
 <script id="math">
+const maxBytes=1000000
+function validateScenario(data){
+ const exact=(obj,keys)=>obj && typeof obj==='object' && !Array.isArray(obj)
+   && Object.keys(obj).length===keys.length && keys.every(k=>Object.hasOwn(obj,k))
+ const inRange=(v,max,min=0)=>Number.isFinite(v)&&v>=min&&v<=max
+ if(!exact(data,['format','version','unit','rates','devices','upgrade']) ||
+    data.format!=='WattLedger'||data.version!==1)throw Error('Expected a WattLedger version 1 file.')
+ const {unit,rates,devices,upgrade:u}=data
+ if(typeof unit!=='string'||!/^[A-Za-z]{3}$/.test(unit))throw Error('Check the currency code.')
+ if(!exact(rates,['days','flat','low','peak','feeA','feeB'])||
+    !Number.isInteger(rates.days)||!inRange(rates.days,366,1)||
+    !['flat','low','peak'].every(k=>inRange(rates[k],100000))||
+    !['feeA','feeB'].every(k=>inRange(rates[k],1000000)))throw Error('Check billing days and tariffs.')
+ if(!Array.isArray(devices)||devices.length>1000)throw Error('Use up to 1,000 devices.')
+ devices.forEach((d,i)=>{
+  if(!exact(d,['name','qty','watts','idle','hours','portion'])||
+     typeof d.name!=='string'||!d.name.trim()||d.name.length>50||/[\x00-\x1f]/.test(d.name)||
+     !Number.isInteger(d.qty)||!inRange(d.qty,10000,1)||!inRange(d.watts,1000000)||
+     !inRange(d.idle,1000000)||!inRange(d.hours,24)||!inRange(d.portion,100))
+   throw Error('Check device '+(i+1)+'.')
+ })
+ if(!exact(u,['index','replacement','investment'])||!Number.isInteger(u.index)||
+    (devices.length ? u.index<0||u.index>=devices.length : u.index!==-1)||
+    ![u.replacement,u.investment].every(v=>v===null||inRange(v,1000000)))
+  throw Error('Check the replacement settings.')
+ return data
+}
+function parseScenario(text){
+ if(typeof text!=='string'||text.length>maxBytes)throw Error('Use a JSON file up to 1 MB.')
+ let data
+ try{data=JSON.parse(text)}catch{throw Error('Invalid JSON file.')}
+ return validateScenario(data)
+}
+function encodeScenario(data){
+ return JSON.stringify(validateScenario(data),null,2)
+}
 function compare(devices,r){
  const loads=devices.map(x=>{
  const kwh=x.qty*r.days*(x.watts*x.hours+x.idle*(24-x.hours))/1000
@@ -39,7 +80,14 @@ function upgrade(x,r,w,c){
 const $=id=>document.getElementById(id),set=(id,x)=>$(id).textContent=x
 function csv(name,rows){
  const text=rows.map(row=>row.map(v=>typeof v==='number'?v:'"'+String(v).replace(/^([\s]*[=@+\-])/,"'$1").replaceAll('"','""')+'"').join(',')).join('\r\n')
- const link=document.createElement('a');link.download=name+'.csv';link.href=URL.createObjectURL(new Blob([text],{type:'text/csv;charset=utf-8'}));link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+ download(name+'.csv',new Blob([text],{type:'text/csv;charset=utf-8'}))
+}
+function download(name,blob){
+ const link=document.createElement('a')
+ link.download=name
+ link.href=URL.createObjectURL(blob)
+ link.click()
+ setTimeout(()=>URL.revokeObjectURL(link.href),1000)
 }
 function row(id,values){
  const r=$(id).insertRow();for(const x of values)r.insertCell().textContent=x
@@ -82,6 +130,43 @@ function draw(){
  })
  if(old>=0&&old<devices.length)$('pick').selectedIndex=old
  $('export').disabled=!valid||!loads.length;scenario()
+}
+$('backup').onclick=()=>{
+ try{
+  if(!$('rates').reportValidity()||!$('replacement').reportValidity()||!$('investment').reportValidity())return
+  const optional=id=>$(id).value===''?null:$(id).valueAsNumber
+  const text=encodeScenario({format:'WattLedger',version:1,unit:$('unit').value,rates:r,devices,
+   upgrade:{index:$('pick').selectedIndex,replacement:optional('replacement'),investment:optional('investment')}})
+  const blob=new Blob([text],{type:'application/json'})
+  if(blob.size>maxBytes)throw Error('Scenario exceeds 1 MB.')
+  download('wattledger.json',blob)
+  set('status','Scenario exported.')
+ }catch(err){set('status',err.message)}
+}
+$('restore').onclick=()=>$('source').click()
+$('source').onchange=async e=>{
+ const file=e.target.files[0]
+ if(!file)return
+ e.target.value=''
+ $('restore').disabled=true
+ try{
+  if(file.size>maxBytes)throw Error('Use a JSON file up to 1 MB.')
+  const data=parseScenario(await file.text())
+  if(!confirm('Replace the current scenario and any unfinished edits with '+data.devices.length+' devices and '+data.unit+' tariffs?')){
+   set('status','Import cancelled.')
+   return
+  }
+  for(const [key,value] of Object.entries(data.rates))$(key).value=value
+  $('unit').value=data.unit
+  for(const key of ['investment','replacement'])$(key).value=data.upgrade[key]??''
+  devices=data.devices
+  reset()
+  draw()
+  $('pick').selectedIndex=data.upgrade.index
+  scenario()
+  set('status','Scenario imported. Devices: '+devices.length)
+ }catch(err){set('status',err.message)}
+ finally{$('restore').disabled=false}
 }
 $('cancel').onclick=reset
 $('rates').onsubmit=e=>e.preventDefault()
